@@ -24,9 +24,9 @@ from playwright.sync_api import sync_playwright
 
 # ── CONFIG ──────────────────────────────────────────────────────────────────
 SPRING_ENDPOINT = "http://localhost:8080/api/btc-price"   # change to your endpoint
-POLL_INTERVAL   = 7          # seconds between scrapes during active window
+POLL_INTERVAL   =  7        # seconds between scrapes during active window
 ACTIVE_MINUTES  = {14, 29, 44, 59}   # which minute of the hour to activate
-# ACTIVE_MINUTES = {1, 2, 16, 17, 31, 32, 46, 47}
+# ACTIVE_MINUTES = {33,34,35,36,37,38,39,40}
 KALSHI_BASE_URL = "https://kalshi.com/markets/kxbtc15m/bitcoin-price-up-down"
 ET              = ZoneInfo("America/New_York")
 # ─────────────────────────────────────────────────────────────────────────────
