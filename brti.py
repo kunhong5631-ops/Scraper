@@ -1,9 +1,10 @@
 """
 Kalshi BTC15m Price Scraper + Scheduler
 ========================================
-- Scrapes BRTI price from Kalshi every 10 seconds
-- Active windows: the last minute before each 15-min mark
-  i.e. when clock is at XX:14, XX:29, XX:44, XX:59
+- Scrapes BRTI price from Kalshi every 7 seconds
+- Active windows: the 2 minutes before each 15-min mark
+  First minute fires at :30, then every 7s
+  Second minute fires at :00, then every 7s
 - POSTs the price to your Spring REST endpoint
 
 Requirements:
@@ -23,10 +24,11 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
 # ── CONFIG ──────────────────────────────────────────────────────────────────
-SPRING_ENDPOINT = "http://localhost:8080/api/btc-price"   # change to your endpoint
-POLL_INTERVAL   =  7        # seconds between scrapes during active window
-ACTIVE_MINUTES  = {14, 29, 44, 59}   # which minute of the hour to activate
-# ACTIVE_MINUTES = {33,34,35,36,37,38,39,40}
+SPRING_ENDPOINT = "http://localhost:8080/api/btc-price"
+POLL_INTERVAL   = 7
+ACTIVE_MINUTES  = {13, 14, 28, 29, 43, 44, 58, 59}
+FIRST_MINUTES   = {13, 28, 43, 58}   # start at :30 of this minute
+SECOND_MINUTES  = {14, 29, 44, 59}   # start at :00 of this minute
 KALSHI_BASE_URL = "https://kalshi.com/markets/kxbtc15m/bitcoin-price-up-down"
 ET              = ZoneInfo("America/New_York")
 # ─────────────────────────────────────────────────────────────────────────────
@@ -52,7 +54,6 @@ def get_latest_ticker() -> str:
     else:
         target = now_et.replace(minute=next_minute, second=0, microsecond=0)
 
-    # Format: yyMMMddHHmm uppercase  e.g. 25MAY312015
     formatted = target.strftime("%y%b%d%H%M").upper()
     return f"KXBTC15M-{formatted}"
 
@@ -80,7 +81,6 @@ def scrape_brti_price() -> float | None:
             )
             page = context.new_page()
 
-            # Block images/fonts to speed up load
             page.route(
                 "**/*.{png,jpg,jpeg,gif,svg,woff,woff2}",
                 lambda route: route.abort()
@@ -123,54 +123,41 @@ def now() -> str:
     return datetime.now().strftime("%H:%M:%S")
 
 
-# ── Active window polling loop ───────────────────────────────────────────────
+# ── Polling ──────────────────────────────────────────────────────────────────
 
-_polling = False
 _poll_thread = None
 
 def start_polling():
-    """Scrape + POST every POLL_INTERVAL seconds until minute changes."""
-    global _polling
-    _polling = True
-    print(f"[{now()}] ▶ Active window started — polling every {POLL_INTERVAL}s")
+    """Single scrape + POST — called by scheduler on each trigger."""
+    if datetime.now().minute not in ACTIVE_MINUTES:
+        print(f"[{now()}] ■ Outside active window, skipping")
+        return
 
-    while _polling:
-        # Stop if we've left the active minute
-        if datetime.now().minute not in ACTIVE_MINUTES:
-            print(f"[{now()}] ■ Active window ended")
-            _polling = False
-            break
+    price = scrape_brti_price()
+    if price is not None:
+        post_to_spring(price)
+    else:
+        print(f"[{now()}] ⚠ No price retrieved, skipping POST")
 
-        price = scrape_brti_price()
-        if price is not None:
-            post_to_spring(price)
-        else:
-            print(f"[{now()}] ⚠ No price retrieved, skipping POST")
-
-        # Sleep in small increments so we can exit cleanly
-        for _ in range(POLL_INTERVAL * 10):
-            if not _polling:
-                break
-            time.sleep(0.1)
-
-# WINDOW_START_MINUTES = {1, 16, 31, 46}
 
 def maybe_start_window():
-    """Called every minute by scheduler — starts polling if in active window."""
-    global _polling, _poll_thread
+    """Spawn a thread to scrape+POST if we're in an active window."""
+    global _poll_thread
     minute = datetime.now().minute
+    second = datetime.now().second
 
     if minute in ACTIVE_MINUTES:
-        if not _polling:
-            _poll_thread = threading.Thread(target=start_polling, daemon=True)
-            _poll_thread.start()
-        else:
-            print(f"[{now()}] Already polling, skipping")
+        # Guard: don't fire before :30 in the first minute
+        if minute in FIRST_MINUTES and second < 30:
+            return
+        print(f"[{now()}] ▶ Triggering scrape")
+        _poll_thread = threading.Thread(target=start_polling, daemon=True)
+        _poll_thread.start()
     else:
         print(f"[{now()}] Minute {minute} — not an active window, sleeping")
 
 
-# ── Main ────────────────────────────────────────────────────────────────────
+# ── Main ─────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     print("=" * 50)
@@ -180,13 +167,24 @@ if __name__ == "__main__":
     print(f"  Spring endpoint  : {SPRING_ENDPOINT}")
     print("=" * 50)
 
-    # Check every minute whether we're in an active window
-    schedule.every().minute.at(":00").do(maybe_start_window)
+    # First-minute windows: anchor at :30, repeat every 7s via the global job
+    schedule.every().minute.at(":30").do(
+        lambda: maybe_start_window() if datetime.now().minute in FIRST_MINUTES else None
+    )
 
-    # Also check immediately on startup in case we're already in a window
+    # Second-minute windows: anchor at :00
+    schedule.every().minute.at(":00").do(
+        lambda: maybe_start_window() if datetime.now().minute in SECOND_MINUTES else None
+    )
+
+    # Every 7s job covers :37, :44, :51, :58 (first min) and :07, :14 ... (second min)
+    # The second < 30 guard in maybe_start_window() prevents early fires in FIRST_MINUTES
+    schedule.every(POLL_INTERVAL).seconds.do(maybe_start_window)
+
+    # Check immediately on startup in case we're already mid-window
     maybe_start_window()
 
     print(f"[{now()}] Scheduler running — press Ctrl+C to stop\n")
     while True:
         schedule.run_pending()
-        time.sleep(1)
+        time.sleep(0.5)
