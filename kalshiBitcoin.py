@@ -1,7 +1,8 @@
 """
-Kalshi BTC15m Price Scraper + Scheduler
+kalshibitcoin.py
 ========================================
-- Scrapes BRTI price from Kalshi every 7 seconds
+Kalshi BTC15m Price Scraper + Scheduler
+- Scrapes the BTC price from the Kalshi market page every 7 seconds
 - Active windows: the 2 minutes before each 15-min mark
   First minute fires at :30, then every 7s
   Second minute fires at :00, then every 7s
@@ -12,7 +13,7 @@ Requirements:
     playwright install chromium
 
 Usage:
-    python kalshi_scheduler.py
+    python kalshiBitcoin.py
 """
 
 import time
@@ -25,11 +26,10 @@ from playwright.sync_api import sync_playwright
 
 # ── CONFIG ──────────────────────────────────────────────────────────────────
 SPRING_ENDPOINT = "http://localhost:8080/api/btc-price"
-POLL_INTERVAL   = 7
-ACTIVE_MINUTES  = {13, 14, 28, 29, 43, 44, 58, 59}
-FIRST_MINUTES   = {13, 28, 43, 58}   # start at :30 of this minute
-SECOND_MINUTES  = {14, 29, 44, 59}   # start at :00 of this minute
-KALSHI_BASE_URL = "https://kalshi.com/markets/kxbtc15m/bitcoin-price-up-down"
+POLL_INTERVAL   = 1
+ACTIVE_MINUTES  = {59}
+# FIRST_MINUTES / SECOND_MINUTES no longer needed — single window, no :30 anchor
+BRTI_URL        = "https://www.cfbenchmarks.com/data/indices/BRTI"
 ET              = ZoneInfo("America/New_York")
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -37,7 +37,7 @@ ET              = ZoneInfo("America/New_York")
 def get_latest_ticker() -> str:
     """
     Replicates the Java latestBtc15MinEventTicker() logic exactly.
-    Finds the next 15-minute boundary in ET and formats as KXBTC15M-YYМMMDDНHMM.
+    Finds the next 15-minute boundary in ET and formats as KXBTC15M-YYMMMDDHHMM.
 
     Examples:
         20:07 ET  →  next boundary = 20:15  →  KXBTC15M-25MAY312015
@@ -66,8 +66,8 @@ def get_kalshi_url() -> str:
     return url
 
 
-def scrape_brti_price() -> float | None:
-    """Scrape the current BTC/BRTI price from the Kalshi market page."""
+def scrape_kalshi_price() -> float | None:
+    """Scrape the current BTC price from the Kalshi market page."""
     kalshi_url = get_kalshi_url()
     try:
         with sync_playwright() as p:
@@ -93,10 +93,11 @@ def scrape_brti_price() -> float | None:
             page.goto(kalshi_url, wait_until="domcontentloaded", timeout=40000)
             page.wait_for_timeout(5000)
 
-            brti_text = page.locator("h2.typ-headline-x10 span").first.text_content()
-            price = float(brti_text.replace("$", "").replace(",", "").strip())
+            price_text = page.locator("h2.typ-headline-x10 span").first.text_content()
+            price = float(price_text.replace("$", "").replace(",", "").strip())
 
             browser.close()
+            print(f"[{now()}] 💰 Kalshi: ${price:,.2f}")
             return price
 
     except Exception as e:
@@ -110,7 +111,7 @@ def post_to_spring(price: float):
         "price": price,
         "ticker": get_latest_ticker(),
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "source": "kalshi-brti",
+        "source": "kalshi-btc",
     }
     try:
         resp = requests.post(SPRING_ENDPOINT, json=payload, timeout=5)
@@ -133,7 +134,7 @@ def start_polling():
         print(f"[{now()}] ■ Outside active window, skipping")
         return
 
-    price = scrape_brti_price()
+    price = scrape_kalshi_price()
     if price is not None:
         post_to_spring(price)
     else:
@@ -141,50 +142,36 @@ def start_polling():
 
 
 def maybe_start_window():
-    """Spawn a thread to scrape+POST if we're in an active window."""
+    """Spawn a thread to scrape+POST if we're in the active minute."""
     global _poll_thread
     minute = datetime.now().minute
-    second = datetime.now().second
 
     if minute in ACTIVE_MINUTES:
-        # Guard: don't fire before :30 in the first minute
-        if minute in FIRST_MINUTES and second < 30:
-            return
         print(f"[{now()}] ▶ Triggering scrape")
         _poll_thread = threading.Thread(target=start_polling, daemon=True)
         _poll_thread.start()
     else:
         print(f"[{now()}] Minute {minute} — not an active window, sleeping")
 
-
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     print("=" * 50)
-    print("  Kalshi BTC15m Scraper")
+    print("  BRTI (CF Benchmarks) Scraper")
     print(f"  Active at minutes: {sorted(ACTIVE_MINUTES)}")
     print(f"  Poll interval    : {POLL_INTERVAL}s")
     print(f"  Spring endpoint  : {SPRING_ENDPOINT}")
     print("=" * 50)
 
-    # First-minute windows: anchor at :30, repeat every 7s via the global job
-    schedule.every().minute.at(":30").do(
-        lambda: maybe_start_window() if datetime.now().minute in FIRST_MINUTES else None
-    )
-
-    # Second-minute windows: anchor at :00
+    # Fire at :00 of minute 59, then every 1s for the rest of that minute
     schedule.every().minute.at(":00").do(
-        lambda: maybe_start_window() if datetime.now().minute in SECOND_MINUTES else None
+        lambda: maybe_start_window() if datetime.now().minute in ACTIVE_MINUTES else None
     )
-
-    # Every 7s job covers :37, :44, :51, :58 (first min) and :07, :14 ... (second min)
-    # The second < 30 guard in maybe_start_window() prevents early fires in FIRST_MINUTES
     schedule.every(POLL_INTERVAL).seconds.do(maybe_start_window)
 
-    # Check immediately on startup in case we're already mid-window
     maybe_start_window()
 
     print(f"[{now()}] Scheduler running — press Ctrl+C to stop\n")
     while True:
         schedule.run_pending()
-        time.sleep(0.5)
+        time.sleep(0.2)
