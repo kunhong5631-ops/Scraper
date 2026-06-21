@@ -33,33 +33,6 @@ BRTI_URL        = "https://www.cfbenchmarks.com/data/indices/BRTI"
 ET              = ZoneInfo("America/New_York")
 # ─────────────────────────────────────────────────────────────────────────────
 
-
-def get_latest_ticker() -> str:
-    """
-    Replicates the Java latestBtc15MinEventTicker() logic exactly.
-    Finds the next 15-minute boundary in ET and formats as KXBTC15M-YYMMMDDHHMM.
-    Kept here only for the `ticker` field in the POST payload — BRTI itself
-    is a single static page with no per-window URL.
-
-    Examples:
-        20:07 ET  →  next boundary = 20:15  →  KXBTC15M-25MAY312015
-        20:14 ET  →  next boundary = 20:15  →  KXBTC15M-25MAY312015
-        20:58 ET  →  next boundary = 21:00  →  KXBTC15M-25MAY312100
-        23:55 ET  →  next boundary = 00:00 next day
-    """
-    now_et = datetime.now(ET)
-    minute = now_et.minute
-    next_minute = ((minute // 15) + 1) * 15
-
-    if next_minute == 60:
-        target = (now_et + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
-    else:
-        target = now_et.replace(minute=next_minute, second=0, microsecond=0)
-
-    formatted = target.strftime("%y%b%d%H%M").upper()
-    return f"KXBTC15M-{formatted}"
-
-
 def scrape_brti_price() -> float | None:
     """Scrape the current BRTI price from CF Benchmarks."""
     try:
@@ -100,19 +73,19 @@ def scrape_brti_price() -> float | None:
         return None
 
 
-def post_to_spring(price: float):
-    """POST the price to your Spring REST endpoint."""
-    payload = {
-        "price": price,
-        "ticker": get_latest_ticker(),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "source": "cfbenchmarks-brti",
-    }
-    try:
-        resp = requests.post(SPRING_ENDPOINT, json=payload, timeout=5)
-        print(f"[{now()}] ✓ Posted ${price:,.2f} → {resp.status_code}")
-    except Exception as e:
-        print(f"[{now()}] ✗ POST failed: {e}")
+# def post_to_spring(price: float):
+#     """POST the price to your Spring REST endpoint."""
+#     payload = {
+#         "price": price,
+#         "ticker": get_latest_ticker(),
+#         "timestamp": datetime.now(timezone.utc).isoformat(),
+#         "source": "cfbenchmarks-brti",
+#     }
+#     try:
+#         resp = requests.post(SPRING_ENDPOINT, json=payload, timeout=5)
+#         print(f"[{now()}] ✓ Posted ${price:,.2f} → {resp.status_code}")
+#     except Exception as e:
+#         print(f"[{now()}] ✗ POST failed: {e}")
 
 
 def now() -> str:
@@ -130,10 +103,10 @@ def start_polling():
         return
 
     price = scrape_brti_price()
-    if price is not None:
-        post_to_spring(price)
-    else:
-        print(f"[{now()}] ⚠ No price retrieved, skipping POST")
+    # if price is not None:
+    #     post_to_spring(price)
+    # else:
+    #     print(f"[{now()}] ⚠ No price retrieved, skipping POST")
 
 
 def maybe_start_window():
