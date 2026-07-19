@@ -44,6 +44,7 @@ SECOND_MINUTES  = {14, 29, 44, 59}   # kept for reference/logging only
 BRTI_URL        = "https://www.cfbenchmarks.com/data/indices/BRTI"
 ET              = ZoneInfo("America/New_York")
 PRICE_SELECTOR  = "span.text-sm.font-semibold.tabular-nums"
+PRICE_SELECTOR  = "span.text-sm.font-semibold.tabular-nums"
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -176,6 +177,7 @@ session = BrowserSession()
 
 
 # ── Polling loop ──────────────────────────────────────────────────────────────
+# ── Polling loop ──────────────────────────────────────────────────────────────
 
 _window_thread  = None
 _running        = False
@@ -244,6 +246,8 @@ if __name__ == "__main__":
     print("=" * 50)
     print("  BRTI (CF Benchmarks) Scraper — true 1s polling")
     print(f"  Active at minutes: {sorted(ACTIVE_MINUTES)}")
+    print(f"  First minutes    : {sorted(FIRST_MINUTES)} (start at :00)")
+    print(f"  Second minutes   : {sorted(SECOND_MINUTES)} (start at :00)")
     print(f"  Poll interval    : {POLL_INTERVAL}s")
     print(f"  Spring endpoints : {SPRING_ENDPOINTS}")
     print("=" * 50)
