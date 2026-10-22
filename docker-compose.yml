@@ -1,0 +1,16 @@
+# Paste this block under `services:` in your existing docker-compose.yml.
+# It is NOT a complete compose file on its own.
+#
+# Replace the two service names (bit15, bit15-demo-yolo) with your real ones, and
+# 8080 with each app's INTERNAL port (the right side of your "8081:8080" mapping).
+
+services:
+  brti-scraper:
+    build: ./brti-scraper
+    container_name: brti-scraper
+    init: true
+    stop_grace_period: 15s
+    environment:
+      TZ: America/New_York
+      SPRING_WS_ENDPOINTS: "ws://bit15-15min:8080/ws/btc-price,ws://bit15-demo-yolo:8080/ws/btc-price"
+    restart: unless-stopped

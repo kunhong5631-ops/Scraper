@@ -1,0 +1,5 @@
+# The playwright version MUST match the image tag in the Dockerfile
+# (the image ships with browsers built for exactly that version).
+playwright==1.49.1
+websocket-client==1.8.0
+tzdata            # zoneinfo data for ZoneInfo("America/New_York")
