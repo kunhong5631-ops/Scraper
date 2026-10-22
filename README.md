@@ -1,5 +1,8 @@
-Run the following command
+You will need the other repo
 
-pip install playwright requests schedule
+In the other repo in the docker compose file change the line
 
-playwright install chromium
+    build:
+      context: C:/Users/me/Scaper/brti-scraper
+
+to the location of where you put the brti-scraper folder, then see the docker command to run the service
