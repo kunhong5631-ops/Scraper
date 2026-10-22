@@ -44,7 +44,7 @@ SPRING_WS_ENDPOINTS = [
 POLL_INTERVAL      = 1
 
 # Only fetch/send during these minutes of every hour (the whole minute, :00-:59).
-ACTIVE_MINUTES     = {13, 28, 43, 58}
+ACTIVE_MINUTES = {13, 14, 28, 29, 43, 44, 58, 59}
 # Open the browser + sockets this many seconds BEFORE a window so the first tick
 # lands right at :00. Nothing is read or sent until the window opens. 0 = open at :00.
 PREWARM_SECONDS    = 10
