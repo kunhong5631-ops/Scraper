@@ -114,7 +114,7 @@ class EndpointSender(threading.Thread):
         self.failed     = 0
         self.connected  = False
         self._queue     = queue.Queue(maxsize=WS_QUEUE_SIZE)
-        self._stop      = threading.Event()
+        self._stop_event = threading.Event()
         self._ws        = None
         self._last_err_log = float("-inf")
 
@@ -166,9 +166,9 @@ class EndpointSender(threading.Thread):
             self._ws = None
 
     def run(self):
-        while not self._stop.is_set():
+        while not self._stop_event.is_set():
             if self._ws is None and not self._connect():
-                self._stop.wait(WS_RECONNECT_DELAY)
+                self._stop_event.wait(WS_RECONNECT_DELAY)
                 continue
 
             try:
@@ -187,7 +187,7 @@ class EndpointSender(threading.Thread):
         self._disconnect()
 
     def stop(self):
-        self._stop.set()
+        self._stop_event.set()
 
 
 _senders: list[EndpointSender] = []
