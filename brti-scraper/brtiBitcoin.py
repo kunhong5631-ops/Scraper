@@ -38,8 +38,8 @@ from playwright.sync_api import sync_playwright
 SPRING_WS_ENDPOINTS = [
     u.strip() for u in os.environ.get(
         "SPRING_WS_ENDPOINTS",
-        "ws://127.0.0.1:8081/ws/btc-price,"   # bit15 (production ApplyStrat)
-        "ws://127.0.0.1:8085/ws/btc-price",   # bit15-demo-yolo (demo ApplyStrat)
+        # "ws://127.0.0.1:8081/ws/btc-price,"   # bit15 (production ApplyStrat)
+        # "ws://127.0.0.1:8085/ws/btc-price",   # bit15-demo-yolo (demo ApplyStrat)
     ).split(",") if u.strip()
 ]
 POLL_INTERVAL      = 1
