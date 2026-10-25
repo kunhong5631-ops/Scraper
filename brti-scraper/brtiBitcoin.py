@@ -1,14 +1,15 @@
 """
 brtibitcoin.py
 ========================================
-BRTI (CF Benchmarks) Price Scraper — active windows only, 1-SECOND POLLING
-- Only fetches during ACTIVE_MINUTES (:13, :28, :43, :58); idle otherwise
-- Per window: holds ONE browser/page open and re-reads the price element every 1s
+BRTI (CF Benchmarks) Price Scraper — CONTINUOUS, 1-SECOND POLLING
+- Fetches every second of every minute (ACTIVE_MINUTES = all 60 minutes)
+- Holds ONE browser/page open and re-reads the price element every 1s
 - Pushes each tick over PERSISTENT WebSocket connections to:
     8081  bit15            (production ApplyStrat)
     8085  bit15-demo-yolo  (demo ApplyStrat)
 - Self-healing: reloads the browser if the page freezes, reads keep failing,
   or the readings stop making sense. A suspect tick is never sent.
+- Recycles the browser every BROWSER_RECYCLE_EVERY seconds to avoid memory creep.
 
 Requirements:
     pip install playwright websocket-client
@@ -43,10 +44,11 @@ SPRING_WS_ENDPOINTS = [
 ]
 POLL_INTERVAL      = 1
 
-# Only fetch/send during these minutes of every hour (the whole minute, :00-:59).
-ACTIVE_MINUTES = {13, 14, 28, 29, 43, 44, 58, 59}
+# Fetch/send during every minute of every hour (continuous).
+# To go back to windows only, use e.g. {13, 14, 28, 29, 43, 44, 58, 59}.
+ACTIVE_MINUTES = set(range(60))
 # Open the browser + sockets this many seconds BEFORE a window so the first tick
-# lands right at :00. Nothing is read or sent until the window opens. 0 = open at :00.
+# lands right at :00. Only matters when ACTIVE_MINUTES isn't all 60 minutes.
 PREWARM_SECONDS    = 10
 
 WS_CONNECT_TIMEOUT = 5     # seconds to wait when opening a socket
@@ -61,6 +63,7 @@ MAX_READ_FAILS           = 5     # consecutive failed reads => reopen browser
 MAX_JUMP_PCT             = 1.0   # reject a reading that moves more than this % ...
 JUMP_BASELINE_MAX_AGE    = 60    # ... from a good reading no older than this (seconds)
 MAX_CONSECUTIVE_REJECTS  = 10    # this many rejects in a row => reopen browser
+BROWSER_RECYCLE_EVERY    = 3600  # seconds; reopen the page this often (0 = never)
 
 SUMMARY_EVERY      = 30    # seconds between status summary lines
 
@@ -331,11 +334,11 @@ def status_line(last_good, ticks: int) -> str:
 def run_window(window_start: datetime):
     """
     Warm up (sockets + browser), hold until window_start, then poll every
-    POLL_INTERVAL seconds while the current minute is active. Tears everything
-    down when the window ends.
+    POLL_INTERVAL seconds while the current minute is active. With all 60
+    minutes active this runs until the process is stopped.
     """
     start_senders()          # sockets connect while the browser loads
-    session.open()           # opened PREWARM_SECONDS early so tick 1 lands at :00
+    session.open()
 
     # Nothing is read or sent before the window opens (no-op if already inside it)
     sleep_until(window_start)
@@ -351,6 +354,7 @@ def run_window(window_start: datetime):
     ticks_sent   = 0         # since last summary
     window_ticks = 0         # whole window
     last_summary = mono()
+    opened_at    = mono()    # when the browser was last (re)opened
     next_tick    = mono()
 
     try:
@@ -384,11 +388,14 @@ def run_window(window_start: datetime):
                 reason = f"price unchanged for {FROZEN_AFTER}s (page frozen)"
             elif rejects >= MAX_CONSECUTIVE_REJECTS:
                 reason = f"{rejects} implausible readings in a row"
+            elif BROWSER_RECYCLE_EVERY and mono() - opened_at > BROWSER_RECYCLE_EVERY:
+                reason = f"scheduled recycle after {BROWSER_RECYCLE_EVERY}s"
 
             if reason:
                 print(f"[{now()}] ♻ Reopening browser: {reason}")
                 session.close()
                 session.open()
+                opened_at = mono()
                 last_price, last_change = None, mono()
                 fails = rejects = 0
                 next_tick = mono()           # restart cadence; never send this round
@@ -422,7 +429,7 @@ def run():
     try:
         while True:
             if in_window():
-                window_start = datetime.now()          # started mid-window: go now
+                window_start = datetime.now()          # inside a window: go now
             else:
                 window_start = next_window_start()
                 print(f"[{now()}] ⏳ Idle — next window at {window_start:%H:%M}:00")
@@ -474,14 +481,20 @@ if __name__ == "__main__":
         sniff()
         sys.exit(0)
 
+    continuous = len(ACTIVE_MINUTES) == 60
     print("=" * 50)
-    print("  BRTI (CF Benchmarks) Scraper — active windows, 1s polling (WebSocket)")
-    print(f"  Active minutes   : {sorted(ACTIVE_MINUTES)} (prewarm {PREWARM_SECONDS}s)")
+    print("  BRTI (CF Benchmarks) Scraper — 1s polling (WebSocket)")
+    if continuous:
+        print("  Active minutes   : ALL (continuous)")
+    else:
+        print(f"  Active minutes   : {sorted(ACTIVE_MINUTES)} (prewarm {PREWARM_SECONDS}s)")
     print(f"  Poll interval    : {POLL_INTERVAL}s")
     print(f"  WS endpoints     : {SPRING_WS_ENDPOINTS}")
     print(f"  Frozen after     : {FROZEN_AFTER}s unchanged")
     print(f"  Max jump         : {MAX_JUMP_PCT}% vs last good (within {JUMP_BASELINE_MAX_AGE}s)")
+    print(f"  Browser recycle  : {'every ' + str(BROWSER_RECYCLE_EVERY) + 's' if BROWSER_RECYCLE_EVERY else 'off'}")
     print("=" * 50)
+
     def _on_sigterm(signum, frame):
         raise KeyboardInterrupt      # `docker stop` => same clean shutdown as Ctrl+C
 
